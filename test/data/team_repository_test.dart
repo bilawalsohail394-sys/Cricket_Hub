@@ -1,0 +1,54 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:cricket_hub/data/models/player.dart';
+import 'package:cricket_hub/data/models/team.dart';
+import 'package:cricket_hub/data/repositories/player_repository.dart';
+import 'package:cricket_hub/data/repositories/team_repository.dart';
+
+import '../support/test_database.dart';
+
+void main() {
+  setUpAll(sqfliteFfiInit);
+
+  late Database database;
+  late PlayerRepository players;
+  late TeamRepository teams;
+
+  setUp(() async {
+    database = await createTestDatabase();
+    players = PlayerRepository(database: database);
+    teams = TeamRepository(database: database);
+  });
+
+  tearDown(() => database.close());
+
+  test('manages teams and their player membership', () async {
+    final playerId = await players.insert(
+      const Player(name: 'Sam Lee', role: 'Bowler'),
+    );
+    final teamId = await teams.insert(const Team(teamName: 'Falcons'));
+    await teams.addPlayer(teamId, playerId);
+
+    expect((await teams.getById(teamId))?.teamName, 'Falcons');
+    expect((await teams.playersOfTeam(teamId)).single.playerId, playerId);
+    expect((await teams.getAll()).length, 1);
+    expect(await teams.update(Team(teamId: teamId, teamName: 'Falcon XI')), 1);
+    expect((await teams.getById(teamId))?.teamName, 'Falcon XI');
+    expect(await teams.removePlayer(teamId, playerId), 1);
+    expect(await teams.playersOfTeam(teamId), isEmpty);
+    expect(await teams.delete(teamId), 1);
+  });
+
+  test('cascades player removal from the team roster', () async {
+    final playerId = await players.insert(
+      const Player(name: 'Nora Ali', role: 'Batter'),
+    );
+    final teamId = await teams.insert(const Team(teamName: 'Tigers'));
+    await teams.addPlayer(teamId, playerId);
+
+    await players.delete(playerId);
+
+    expect(await teams.playersOfTeam(teamId), isEmpty);
+  });
+}
