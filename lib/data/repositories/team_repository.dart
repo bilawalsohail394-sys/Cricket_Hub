@@ -108,7 +108,18 @@ class TeamRepository {
     required Team team,
     required List<int> playerIds,
   }) => database.transaction((transaction) async {
-    if (await nameExists(team.teamName, excludeTeamId: team.teamId)) {
+    final duplicateRows = await transaction.rawQuery(
+      '''
+      SELECT team_id FROM Teams
+      WHERE lower(trim(team_name)) = ?
+      ${team.teamId == null ? '' : 'AND team_id != ?'}
+      LIMIT 1
+      ''',
+      team.teamId == null
+          ? [team.teamName.trim().toLowerCase()]
+          : [team.teamName.trim().toLowerCase(), team.teamId],
+    );
+    if (duplicateRows.isNotEmpty) {
       throw ArgumentError('A team with this name already exists');
     }
 

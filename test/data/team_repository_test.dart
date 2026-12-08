@@ -79,4 +79,35 @@ void main() {
 
     expect((await teams.playersOfTeam(teamId)).length, 1);
   });
+
+  test('saves a team and its squad atomically', () async {
+    final firstPlayerId = await players.insert(
+      const Player(name: 'Amina Shah', role: 'Batter'),
+    );
+    final secondPlayerId = await players.insert(
+      const Player(name: 'Raza Khan', role: 'Bowler'),
+    );
+
+    final teamId = await teams.saveTeam(
+      team: Team(
+        teamName: 'Chargers',
+        captainId: firstPlayerId,
+        viceCaptainId: secondPlayerId,
+      ),
+      playerIds: [firstPlayerId, secondPlayerId, firstPlayerId],
+    );
+
+    expect(
+      (await teams.playersOfTeam(teamId)).map((player) => player.playerId),
+      containsAll([firstPlayerId, secondPlayerId]),
+    );
+    await expectLater(
+      teams.saveTeam(
+        team: const Team(teamName: ' chargers '),
+        playerIds: [],
+      ),
+      throwsArgumentError,
+    );
+    expect((await teams.getById(teamId))?.teamName, 'Chargers');
+  });
 }
