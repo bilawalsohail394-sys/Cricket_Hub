@@ -8,6 +8,21 @@ class CricketConstants {
     'Wicketkeeper',
   ];
 
+  static const List<String> battingStyles = [
+    'Right-hand batter',
+    'Left-hand batter',
+  ];
+
+  static const List<String> bowlingStyles = [
+    'Right-arm fast',
+    'Right-arm medium',
+    'Right-arm spin',
+    'Left-arm fast',
+    'Left-arm medium',
+    'Left-arm spin',
+    'None',
+  ];
+
   static const List<String> extraTypes = ['wide', 'no_ball', 'bye', 'leg_bye'];
 
   static const List<String> wicketTypes = [

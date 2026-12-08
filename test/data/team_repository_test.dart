@@ -51,4 +51,32 @@ void main() {
 
     expect(await teams.playersOfTeam(teamId), isEmpty);
   });
+
+  test('rejects duplicate team names and preserves players on team deletion', () async {
+    final playerId = await players.insert(
+      const Player(name: 'Hassan Ali', role: 'All-rounder'),
+    );
+    final teamId = await teams.insert(const Team(teamName: 'Falcons'));
+    await teams.addPlayer(teamId, playerId);
+
+    await expectLater(
+      teams.insert(const Team(teamName: '  falCONS  ')),
+      throwsArgumentError,
+    );
+    await teams.delete(teamId);
+
+    expect(await players.getById(playerId), isNotNull);
+    expect(await teams.playersOfTeam(teamId), isEmpty);
+  });
+
+  test('does not duplicate team membership', () async {
+    final playerId = await players.insert(
+      const Player(name: 'Zara Noor', role: 'Wicketkeeper'),
+    );
+    final teamId = await teams.insert(const Team(teamName: 'Stars'));
+    await teams.addPlayer(teamId, playerId);
+    await teams.addPlayer(teamId, playerId);
+
+    expect((await teams.playersOfTeam(teamId)).length, 1);
+  });
 }

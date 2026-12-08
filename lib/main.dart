@@ -21,7 +21,7 @@ class CricketHubApp extends StatelessWidget {
       title: 'CricketHub',
       theme: CricketHubTheme.light,
       darkTheme: CricketHubTheme.dark,
-      themeMode: ThemeMode.system,
+      themeMode: ThemeMode.dark,
       home: const AppShell(),
     );
   }

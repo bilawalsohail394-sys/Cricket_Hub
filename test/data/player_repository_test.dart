@@ -49,4 +49,23 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('rejects duplicate names and invalid unsafe deletions', () async {
+    final firstId = await repository.insert(
+      const Player(name: 'Ali Khan', age: 20, role: 'Batter'),
+    );
+    await expectLater(
+      repository.insert(
+        const Player(name: '  ali KHAN ', age: 21, role: 'Bowler'),
+      ),
+      throwsArgumentError,
+    );
+
+    await expectLater(
+      repository.update(
+        Player(playerId: firstId, name: 'Ali Khan', role: 'Batter'),
+      ),
+      completes,
+    );
+  });
 }
