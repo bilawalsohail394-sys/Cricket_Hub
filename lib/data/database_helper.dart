@@ -5,7 +5,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static final DatabaseHelper instance = DatabaseHelper._();
-  static const int _version = 1;
+  static const int _version = 2;
   Database? _database;
 
   Future<Database> get database async {
@@ -37,6 +37,26 @@ class DatabaseHelper {
       version: _version,
       onConfigure: (database) async {
         await database.execute('PRAGMA foreign_keys = ON');
+      },
+      onUpgrade: (database, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await database.execute(
+            "ALTER TABLE Matches ADD COLUMN toss_decision TEXT "
+            "CHECK (toss_decision IN ('bat', 'bowl'))",
+          );
+          await database.execute(
+            'ALTER TABLE Matches ADD COLUMN opening_striker_id INTEGER '
+            'REFERENCES Players(player_id) ON DELETE SET NULL',
+          );
+          await database.execute(
+            'ALTER TABLE Matches ADD COLUMN opening_non_striker_id INTEGER '
+            'REFERENCES Players(player_id) ON DELETE SET NULL',
+          );
+          await database.execute(
+            'ALTER TABLE Matches ADD COLUMN opening_bowler_id INTEGER '
+            'REFERENCES Players(player_id) ON DELETE SET NULL',
+          );
+        }
       },
       onCreate: (database, version) async {
         await database.execute('''
@@ -76,16 +96,23 @@ class DatabaseHelper {
             team_b_id INTEGER NOT NULL,
             overs INTEGER NOT NULL CHECK (overs > 0),
             toss_winner INTEGER,
+            toss_decision TEXT CHECK (toss_decision IN ('bat', 'bowl')),
             batting_first INTEGER,
+            opening_striker_id INTEGER,
+            opening_non_striker_id INTEGER,
+            opening_bowler_id INTEGER,
             result TEXT,
             match_date TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'scheduled'
-              CHECK (status IN ('scheduled', 'live', 'completed')),
+              CHECK (status IN ('scheduled', 'live', 'in_progress', 'completed')),
             CHECK (team_a_id != team_b_id),
             FOREIGN KEY (team_a_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
             FOREIGN KEY (team_b_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
             FOREIGN KEY (toss_winner) REFERENCES Teams(team_id) ON DELETE SET NULL,
-            FOREIGN KEY (batting_first) REFERENCES Teams(team_id) ON DELETE SET NULL
+            FOREIGN KEY (batting_first) REFERENCES Teams(team_id) ON DELETE SET NULL,
+            FOREIGN KEY (opening_striker_id) REFERENCES Players(player_id) ON DELETE SET NULL,
+            FOREIGN KEY (opening_non_striker_id) REFERENCES Players(player_id) ON DELETE SET NULL,
+            FOREIGN KEY (opening_bowler_id) REFERENCES Players(player_id) ON DELETE SET NULL
           )
         ''');
         await database.execute('''

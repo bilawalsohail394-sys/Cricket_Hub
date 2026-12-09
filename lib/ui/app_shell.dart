@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../logic/app_providers.dart';
+import 'matches_screen.dart';
 import 'player_team_screen.dart';
+import 'match_setup_screen.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -23,21 +28,13 @@ class _AppShellState extends State<AppShell> {
     final tab = _tabs[_selectedIndex];
     final body = switch (_selectedIndex) {
       1 => const PlayerTeamScreen(),
-      2 => _PlaceholderScreen(
-        title: tab.label,
-        icon: tab.icon,
-        message: 'Match features will be available on Day 3.',
-      ),
+      2 => const MatchesScreen(),
       3 => _PlaceholderScreen(
         title: tab.label,
         icon: tab.icon,
         message: 'Statistics will be available in future modules.',
       ),
-      _ => _PlaceholderScreen(
-        title: tab.label,
-        icon: tab.icon,
-        message: 'Welcome to CRICKETHUB.',
-      ),
+      _ => const _HomeScreen(),
     };
     return Scaffold(
       body: SafeArea(child: body),
@@ -62,6 +59,67 @@ class _AppTab {
 
   final String label;
   final IconData icon;
+}
+
+class _HomeScreen extends StatelessWidget {
+  const _HomeScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 8),
+          Text(
+            'CRICKETHUB.',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const Text('YOUR GAME. YOUR STATS.'),
+          const SizedBox(height: 24),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ready to play?',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('Create and resume cricket matches'),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        final matchProvider = context.read<MatchProvider>();
+                        matchProvider.resetSetup();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const MatchSetupScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add),
+                      label: const Text('New Match'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PlaceholderScreen extends StatelessWidget {

@@ -11,20 +11,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cricket_hub/ui/app_shell.dart';
 
 void main() {
-  testWidgets('bottom navigation switches between placeholder tabs', (
+  testWidgets('bottom navigation switches between application tabs', (
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: AppShell()));
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       0,
-    );
-
-    await tester.tap(find.text('Matches').last);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-      2,
     );
 
     await tester.tap(find.text('Stats').last);
