@@ -5,7 +5,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static final DatabaseHelper instance = DatabaseHelper._();
-  static const int _version = 2;
+  static const int _version = 3;
   Database? _database;
 
   Future<Database> get database async {
@@ -56,6 +56,49 @@ class DatabaseHelper {
             'ALTER TABLE Matches ADD COLUMN opening_bowler_id INTEGER '
             'REFERENCES Players(player_id) ON DELETE SET NULL',
           );
+        }
+        if (oldVersion < 3) {
+          await database.execute(
+            'ALTER TABLE Deliveries ADD COLUMN completed_runs INTEGER '
+            'NOT NULL DEFAULT 0 CHECK (completed_runs >= 0)',
+          );
+          await database.execute(
+            'ALTER TABLE Deliveries ADD COLUMN is_boundary INTEGER '
+            'NOT NULL DEFAULT 0 CHECK (is_boundary IN (0, 1))',
+          );
+          await database.execute('''
+            CREATE TABLE InningsLineups (
+              match_id INTEGER NOT NULL,
+              innings INTEGER NOT NULL CHECK (innings IN (1, 2)),
+              batting_team_id INTEGER NOT NULL,
+              bowling_team_id INTEGER NOT NULL,
+              opening_striker_id INTEGER NOT NULL,
+              opening_non_striker_id INTEGER NOT NULL,
+              opening_bowler_id INTEGER NOT NULL,
+              PRIMARY KEY (match_id, innings),
+              FOREIGN KEY (match_id) REFERENCES Matches(match_id) ON DELETE CASCADE,
+              FOREIGN KEY (batting_team_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
+              FOREIGN KEY (bowling_team_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
+              FOREIGN KEY (opening_striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
+              FOREIGN KEY (opening_non_striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
+              FOREIGN KEY (opening_bowler_id) REFERENCES Players(player_id) ON DELETE RESTRICT
+            )
+          ''');
+          await database.execute('''
+            CREATE TABLE InningsSelections (
+              match_id INTEGER NOT NULL,
+              innings INTEGER NOT NULL,
+              after_delivery_id INTEGER NOT NULL,
+              selection_type TEXT NOT NULL CHECK (
+                selection_type IN ('replacement_batter', 'new_bowler')
+              ),
+              player_id INTEGER NOT NULL,
+              PRIMARY KEY (match_id, innings, after_delivery_id, selection_type),
+              FOREIGN KEY (match_id) REFERENCES Matches(match_id) ON DELETE CASCADE,
+              FOREIGN KEY (after_delivery_id) REFERENCES Deliveries(delivery_id) ON DELETE CASCADE,
+              FOREIGN KEY (player_id) REFERENCES Players(player_id) ON DELETE RESTRICT
+            )
+          ''');
         }
       },
       onCreate: (database, version) async {
@@ -143,6 +186,8 @@ class DatabaseHelper {
             wicket_type TEXT CHECK (wicket_type IN ('bowled', 'caught', 'lbw', 'run_out', 'stumped', 'hit_wicket')),
             dismissed_player_id INTEGER,
             is_legal INTEGER NOT NULL DEFAULT 1 CHECK (is_legal IN (0, 1)),
+            completed_runs INTEGER NOT NULL DEFAULT 0 CHECK (completed_runs >= 0),
+            is_boundary INTEGER NOT NULL DEFAULT 0 CHECK (is_boundary IN (0, 1)),
             CHECK (
               (is_wicket = 0 AND wicket_type IS NULL AND dismissed_player_id IS NULL)
               OR (is_wicket = 1 AND wicket_type IS NOT NULL AND dismissed_player_id IS NOT NULL)
@@ -152,7 +197,11 @@ class DatabaseHelper {
               OR (extra_type IN ('bye', 'leg_bye') AND is_legal = 1)
               OR (extra_type IS NULL AND is_legal = 1)
             ),
-            CHECK (extra_type != 'wide' OR wicket_type IS NULL OR wicket_type IN ('stumped', 'run_out')),
+            CHECK (
+              extra_type != 'wide'
+              OR wicket_type IS NULL
+              OR wicket_type IN ('stumped', 'run_out', 'hit_wicket')
+            ),
             FOREIGN KEY (match_id) REFERENCES Matches(match_id) ON DELETE CASCADE,
             FOREIGN KEY (striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
             FOREIGN KEY (non_striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
@@ -164,6 +213,39 @@ class DatabaseHelper {
           'CREATE INDEX idx_deliveries_match_innings '
           'ON Deliveries(match_id, innings)',
         );
+        await database.execute('''
+          CREATE TABLE InningsLineups (
+            match_id INTEGER NOT NULL,
+            innings INTEGER NOT NULL CHECK (innings IN (1, 2)),
+            batting_team_id INTEGER NOT NULL,
+            bowling_team_id INTEGER NOT NULL,
+            opening_striker_id INTEGER NOT NULL,
+            opening_non_striker_id INTEGER NOT NULL,
+            opening_bowler_id INTEGER NOT NULL,
+            PRIMARY KEY (match_id, innings),
+            FOREIGN KEY (match_id) REFERENCES Matches(match_id) ON DELETE CASCADE,
+            FOREIGN KEY (batting_team_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
+            FOREIGN KEY (bowling_team_id) REFERENCES Teams(team_id) ON DELETE RESTRICT,
+            FOREIGN KEY (opening_striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
+            FOREIGN KEY (opening_non_striker_id) REFERENCES Players(player_id) ON DELETE RESTRICT,
+            FOREIGN KEY (opening_bowler_id) REFERENCES Players(player_id) ON DELETE RESTRICT
+          )
+        ''');
+        await database.execute('''
+          CREATE TABLE InningsSelections (
+            match_id INTEGER NOT NULL,
+            innings INTEGER NOT NULL,
+            after_delivery_id INTEGER NOT NULL,
+            selection_type TEXT NOT NULL CHECK (
+              selection_type IN ('replacement_batter', 'new_bowler')
+            ),
+            player_id INTEGER NOT NULL,
+            PRIMARY KEY (match_id, innings, after_delivery_id, selection_type),
+            FOREIGN KEY (match_id) REFERENCES Matches(match_id) ON DELETE CASCADE,
+            FOREIGN KEY (after_delivery_id) REFERENCES Deliveries(delivery_id) ON DELETE CASCADE,
+            FOREIGN KEY (player_id) REFERENCES Players(player_id) ON DELETE RESTRICT
+          )
+        ''');
       },
     ),
   );

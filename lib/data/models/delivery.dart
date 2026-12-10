@@ -15,6 +15,8 @@ class Delivery {
     this.wicketType,
     this.dismissedPlayerId,
     this.isLegal = true,
+    this.completedRuns = 0,
+    this.isBoundary = false,
   });
 
   final int? deliveryId;
@@ -32,6 +34,8 @@ class Delivery {
   final String? wicketType;
   final int? dismissedPlayerId;
   final bool isLegal;
+  final int completedRuns;
+  final bool isBoundary;
 
   Map<String, Object?> toMap() => {
     'delivery_id': deliveryId,
@@ -49,6 +53,8 @@ class Delivery {
     'wicket_type': wicketType,
     'dismissed_player_id': dismissedPlayerId,
     'is_legal': isLegal ? 1 : 0,
+    'completed_runs': completedRuns,
+    'is_boundary': isBoundary ? 1 : 0,
   };
 
   factory Delivery.fromMap(Map<String, Object?> map) => Delivery(
@@ -67,6 +73,8 @@ class Delivery {
     wicketType: map['wicket_type'] as String?,
     dismissedPlayerId: map['dismissed_player_id'] as int?,
     isLegal: map['is_legal'] == 1,
+    completedRuns: (map['completed_runs'] as int?) ?? 0,
+    isBoundary: (map['is_boundary'] as int?) == 1,
   );
 
   Delivery copyWith({
@@ -85,6 +93,8 @@ class Delivery {
     String? wicketType,
     int? dismissedPlayerId,
     bool? isLegal,
+    int? completedRuns,
+    bool? isBoundary,
   }) => Delivery(
     deliveryId: deliveryId ?? this.deliveryId,
     matchId: matchId ?? this.matchId,
@@ -101,5 +111,7 @@ class Delivery {
     wicketType: wicketType ?? this.wicketType,
     dismissedPlayerId: dismissedPlayerId ?? this.dismissedPlayerId,
     isLegal: isLegal ?? this.isLegal,
+    completedRuns: completedRuns ?? this.completedRuns,
+    isBoundary: isBoundary ?? this.isBoundary,
   );
 }
