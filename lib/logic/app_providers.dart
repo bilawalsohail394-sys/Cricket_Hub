@@ -10,6 +10,10 @@ import '../data/repositories/team_repository.dart';
 import '../data/models/player.dart';
 import '../data/models/team.dart';
 import '../data/models/cricket_match.dart';
+import '../data/models/delivery.dart';
+import 'engine/innings_state.dart';
+import 'engine/result_calculator.dart';
+import 'engine/scoring_engine.dart';
 
 class MatchSetupState {
   Team? teamA;
@@ -369,6 +373,366 @@ class MatchProvider extends ChangeNotifier {
   }
 }
 
+class ScoringProvider extends ChangeNotifier {
+  ScoringProvider({
+    required this.matchRepository,
+    required this.deliveryRepository,
+    required this.teamRepository,
+  });
+
+  final MatchRepository matchRepository;
+  final DeliveryRepository deliveryRepository;
+  final TeamRepository teamRepository;
+
+  CricketMatch? match;
+  InningsState? state;
+  List<Delivery> deliveries = const [];
+  List<Player> battingPlayers = const [];
+  List<Player> bowlingPlayers = const [];
+  Set<int> battingSquad = const {};
+  Set<int> bowlingSquad = const {};
+  int innings = 1;
+  bool isLoading = false;
+  bool isSaving = false;
+  String? errorMessage;
+
+  Future<void> loadMatch(int matchId) async {
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      match = await matchRepository.getById(matchId);
+      if (match == null) throw ArgumentError('Match not found');
+      await _loadInnings();
+    } catch (error) {
+      errorMessage = error.toString();
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadInnings() async {
+    final currentMatch = match!;
+    final squads = await matchRepository.squadsForMatch(currentMatch.matchId!);
+    final teamAId = currentMatch.teamAId;
+    final teamBId = currentMatch.teamBId;
+
+    final inningsTwo = await matchRepository.inningsLineup(
+      matchId: currentMatch.matchId!,
+      innings: 2,
+    );
+    innings = inningsTwo == null ? 1 : 2;
+
+    int battingTeam;
+    int bowlingTeam;
+    int? striker;
+    int? nonStriker;
+    int? bowler;
+    int target = 0;
+
+    if (innings == 1) {
+      battingTeam = currentMatch.battingFirst!;
+      bowlingTeam =
+          battingTeam == teamAId ? teamBId : teamAId;
+      striker = currentMatch.openingStrikerId;
+      nonStriker = currentMatch.openingNonStrikerId;
+      bowler = currentMatch.openingBowlerId;
+    } else {
+      battingTeam = inningsTwo!['batting_team_id'] as int;
+      bowlingTeam = inningsTwo['bowling_team_id'] as int;
+      striker = inningsTwo['opening_striker_id'] as int;
+      nonStriker = inningsTwo['opening_non_striker_id'] as int;
+      bowler = inningsTwo['opening_bowler_id'] as int;
+      final first = await deliveryRepository.deliveriesForInnings(
+        matchId: currentMatch.matchId!,
+        innings: 1,
+      );
+      final firstRuns = first.fold<int>(
+        0,
+        (sum, delivery) => sum + delivery.runsOffBat + delivery.extraRuns,
+      );
+      target = firstRuns + 1;
+    }
+
+    battingSquad = squads
+        .where((item) => item.teamId == battingTeam)
+        .map((item) => item.playerId)
+        .toSet();
+    bowlingSquad = squads
+        .where((item) => item.teamId == bowlingTeam)
+        .map((item) => item.playerId)
+        .toSet();
+    battingPlayers = await _playersInSquad(battingTeam, battingSquad);
+    bowlingPlayers = await _playersInSquad(bowlingTeam, bowlingSquad);
+
+    deliveries = await deliveryRepository.deliveriesForInnings(
+      matchId: currentMatch.matchId!,
+      innings: innings,
+    );
+    final selections = await matchRepository.inningsSelections(
+      matchId: currentMatch.matchId!,
+      innings: innings,
+    );
+    state = ScoringEngine.reconstruct(
+      matchId: currentMatch.matchId!,
+      innings: innings,
+      battingTeam: battingTeam,
+      bowlingTeam: bowlingTeam,
+      maximumOvers: currentMatch.overs,
+      playingSquadSize: battingSquad.length,
+      openingStriker: striker,
+      openingNonStriker: nonStriker,
+      openingBowler: bowler,
+      battingSquad: battingSquad,
+      bowlingSquad: bowlingSquad,
+      deliveries: deliveries,
+      selections: selections,
+      target: innings == 2 ? target : null,
+    );
+  }
+
+  Future<List<Player>> _playersInSquad(int teamId, Set<int> ids) async {
+    final teamPlayers = await teamRepository.playersOfTeam(teamId);
+    if (teamPlayers.isNotEmpty) {
+      return teamPlayers
+          .where((player) => ids.contains(player.playerId))
+          .toList(growable: false);
+    }
+    final repository = matchRepository.database;
+    final placeholders =
+        List.filled(ids.length, '?').join(',');
+    if (placeholders.isEmpty) return const [];
+    final rows = await repository.query(
+      'Players',
+      where: 'player_id IN ($placeholders)',
+      whereArgs: ids.toList(),
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(Player.fromMap).toList(growable: false);
+  }
+
+  Future<bool> recordDelivery(DeliveryInput input) async {
+    if (isSaving || match == null || state == null) return false;
+    isSaving = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final validation = ScoringEngine.validate(
+        state: state!,
+        input: input,
+        battingSquad: battingSquad,
+        bowlingSquad: bowlingSquad,
+      );
+      if (!validation.isValid) {
+        errorMessage = validation.error;
+        return false;
+      }
+      final legalBalls = state!.legalBalls;
+      final delivery = Delivery(
+        matchId: match!.matchId!,
+        innings: innings,
+        overNo: legalBalls ~/ 6,
+        ballNo: (legalBalls % 6) + 1,
+        strikerId: state!.currentStriker!,
+        nonStrikerId: state!.currentNonStriker!,
+        bowlerId: state!.currentBowler!,
+        runsOffBat: input.runsOffBat,
+        extraType: input.extraType,
+        extraRuns: input.extraRuns,
+        isWicket: input.wicketType != null,
+        wicketType: input.wicketType,
+        dismissedPlayerId: input.dismissedPlayerId,
+        isLegal: input.extraType != 'wide' && input.extraType != 'no_ball',
+        completedRuns: input.completedRuns,
+        isBoundary: input.isBoundary,
+      );
+      await deliveryRepository.insert(delivery);
+      await _loadInnings();
+      await _completeMatchIfNeeded();
+      return true;
+    } catch (error) {
+      errorMessage = error.toString();
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> saveReplacementBatter(int playerId) async {
+    if (match == null || state == null || !state!.replacementBatterRequired) return false;
+    final last = deliveries.isEmpty ? null : deliveries.last.deliveryId;
+    if (last == null) return false;
+    if (!ScoringEngine.isEligibleReplacement(
+      playerId: playerId,
+      battingSquad: battingSquad,
+      dismissedPlayers: state!.dismissedPlayers,
+      currentStriker: state!.currentStriker,
+      currentNonStriker: state!.currentNonStriker,
+    )) {
+      errorMessage = 'Select a valid replacement batter';
+      notifyListeners();
+      return false;
+    }
+    await matchRepository.saveInningsSelection(
+      matchId: match!.matchId!,
+      innings: innings,
+      afterDeliveryId: last,
+      selectionType: 'replacement_batter',
+      playerId: playerId,
+    );
+    await _loadInnings();
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> saveNewBowler(int playerId) async {
+    if (match == null || state == null || !state!.newBowlerRequired) return false;
+    final oversByBowler = <int, int>{};
+    for (final delivery in deliveries) {
+      oversByBowler[delivery.bowlerId] =
+          oversByBowler[delivery.bowlerId] ?? 0;
+    }
+    for (final bowlerId in oversByBowler.keys.toList()) {
+      final balls = deliveries
+          .where((delivery) => delivery.bowlerId == bowlerId)
+          .where((delivery) => delivery.isLegal)
+          .length;
+      oversByBowler[bowlerId] = balls ~/ 6;
+    }
+    if (!ScoringEngine.isEligibleNewBowler(
+      bowlerId: playerId,
+      previousBowler: state!.currentBowler,
+      bowlingSquad: bowlingSquad,
+      maximumOvers: match!.overs,
+      oversByBowler: oversByBowler,
+    )) {
+      errorMessage = 'Select a valid eligible bowler';
+      notifyListeners();
+      return false;
+    }
+    final last = deliveries.isEmpty ? null : deliveries.last.deliveryId;
+    if (last == null) return false;
+    await matchRepository.saveInningsSelection(
+      matchId: match!.matchId!,
+      innings: innings,
+      afterDeliveryId: last,
+      selectionType: 'new_bowler',
+      playerId: playerId,
+    );
+    await _loadInnings();
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> startSecondInnings({
+    required int strikerId,
+    required int nonStrikerId,
+    required int bowlerId,
+  }) async {
+    if (match == null ||
+        state == null ||
+        innings != 1 ||
+        !state!.inningsComplete) {
+      return false;
+    }
+    final firstBatting = match!.battingFirst!;
+    final secondBatting =
+        firstBatting == match!.teamAId ? match!.teamBId : match!.teamAId;
+    final secondSquad = await matchRepository.squadsForMatch(match!.matchId!);
+    final battingIds = secondSquad
+        .where((item) => item.teamId == secondBatting)
+        .map((item) => item.playerId)
+        .toSet();
+    final bowlingIds = secondSquad
+        .where((item) => item.teamId == firstBatting)
+        .map((item) => item.playerId)
+        .toSet();
+    if (!MatchProvider.isValidOpeningLineup(
+      strikerId: strikerId,
+      nonStrikerId: nonStrikerId,
+      bowlerId: bowlerId,
+      battingSquad: battingIds,
+      bowlingSquad: bowlingIds,
+    )) {
+      return false;
+    }
+    final secondBowling = firstBatting;
+    await matchRepository.saveInningsLineup(
+      matchId: match!.matchId!,
+      innings: 2,
+      battingTeamId: secondBatting,
+      bowlingTeamId: secondBowling,
+      strikerId: strikerId,
+      nonStrikerId: nonStrikerId,
+      bowlerId: bowlerId,
+    );
+    await _loadInnings();
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> undoLastDelivery() async {
+    if (match == null || match!.status == 'completed') {
+      return false;
+    }
+    if (isSaving) {
+      return false;
+    }
+    final removed = await matchRepository.undoLastDelivery(
+      matchId: match!.matchId!,
+      innings: innings,
+    );
+    if (removed == null) return false;
+    await _loadInnings();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _completeMatchIfNeeded() async {
+    if (match == null ||
+        state == null ||
+        innings != 2 ||
+        !state!.inningsComplete) {
+      return;
+    }
+    final first = await deliveryRepository.deliveriesForInnings(
+      matchId: match!.matchId!,
+      innings: 1,
+    );
+    final firstRuns = first.fold<int>(
+      0,
+      (sum, delivery) => sum + delivery.runsOffBat + delivery.extraRuns,
+    );
+    final result = MatchResultCalculator.calculate(
+      firstBattingTeamId: match!.battingFirst!,
+      secondBattingTeamId:
+          match!.battingFirst == match!.teamAId
+              ? match!.teamBId
+              : match!.teamAId,
+      firstInningsRuns: firstRuns,
+      secondInningsRuns: state!.totalRuns,
+      secondInningsWickets: state!.totalWickets,
+      playingSquadSize: state!.playingSquadSize,
+      secondInningsComplete: true,
+    );
+    if (result == null) return;
+    match = match!.copyWith(
+      status: 'completed',
+      result: result.resultText,
+    );
+    await matchRepository.update(match!);
+  }
+
+  Player? playerById(int id) {
+    for (final player in [...battingPlayers, ...bowlingPlayers]) {
+      if (player.playerId == id) return player;
+    }
+    return null;
+  }
+}
+
 class PlayerProvider extends ChangeNotifier {
   PlayerProvider(this.repository);
 
@@ -525,6 +889,13 @@ class AppProviders extends StatelessWidget {
           matchRepository: context.read<MatchRepository>(),
           teamRepository: context.read<TeamRepository>(),
         )..loadMatches(),
+      ),
+      ChangeNotifierProvider<ScoringProvider>(
+        create: (context) => ScoringProvider(
+          matchRepository: context.read<MatchRepository>(),
+          deliveryRepository: context.read<DeliveryRepository>(),
+          teamRepository: context.read<TeamRepository>(),
+        ),
       ),
     ],
     child: child,

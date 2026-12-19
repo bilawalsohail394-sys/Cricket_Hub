@@ -8,6 +8,7 @@ import '../logic/app_providers.dart';
 import 'live_scoring_preview_screen.dart';
 import 'match_setup_screen.dart';
 import 'opening_lineup_screen.dart';
+import 'scorecard_screen.dart';
 
 class MatchesScreen extends StatefulWidget {
   const MatchesScreen({super.key});
@@ -96,6 +97,16 @@ class _MatchesScreenState extends State<MatchesScreen> {
     MatchProvider provider,
     CricketMatch match,
   ) async {
+    if (match.status == 'completed') {
+      if (!context.mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ScorecardScreen(matchId: match.matchId!),
+        ),
+      );
+      return;
+    }
     await provider.resumeMatch(match);
     if (!context.mounted) return;
     final lineupMissing = match.openingStrikerId == null ||
@@ -133,7 +144,7 @@ class _MatchCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        onTap: isLive ? onResume : null,
+        onTap: onResume,
         borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -149,6 +160,17 @@ class _MatchCard extends StatelessWidget {
               const SizedBox(height: 12),
               Text('${match.overs} overs • ${DateFormat('dd MMM yyyy, HH:mm').format(match.matchDate)}'),
               const SizedBox(height: 10),
+              if (match.status == 'completed' && match.result != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    match.result!,
+                    style: const TextStyle(
+                      color: CricketHubTheme.volt,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
